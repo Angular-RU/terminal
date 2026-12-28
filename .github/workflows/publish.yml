@@ -1,0 +1,246 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '0 3 * * 1-5'
+    - cron: '37 3,6 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub release tag (empty = next minor)
+        type: string
+        default: ''
+      publish:
+        description: Publish the candidate (unchecked = dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+env:
+  PACKAGE: '@angular-ru/terminal'
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+
+jobs:
+  plan:
+    if:
+      github.repository == 'Angular-RU/terminal' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      ref: ${{ steps.plan.outputs.ref }}
+      published: ${{ steps.plan.outputs.published }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Select a release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(TZ=Europe/Moscow date +%u)" -gt 5 ]]; then
+            exit 0
+          fi
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          repository="git+https://github.com/$GITHUB_REPOSITORY.git"
+          status="$(curl --silent --show-error --retry 2 --max-time 30 --header 'Cache-Control: no-cache' \
+            --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "${NPM_CONFIG_REGISTRY}$PACKAGE")"
+          registry="$RUNNER_TEMP/registry.json"
+          published=false
+          target="$GITHUB_SHA"
+          if [[ -n "$MANUAL_TAG" ]]; then
+            [[ "$MANUAL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            target="$(git rev-parse "refs/tags/$MANUAL_TAG^{commit}")"
+            [[ "$(gh release view "$MANUAL_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" == false ]]
+          fi
+          git merge-base --is-ancestor "$target" origin/main
+
+          case "$status" in
+            404)
+              if [[ "$PUBLISH" == true ]]; then
+                echo 'Publish the initial version with an authorized npm account, then configure Trusted Publishing.'
+                [[ "$GITHUB_EVENT_NAME" == schedule ]] && exit 0
+                exit 1
+              fi
+              version="$(git show "$target:package.json" | jq -er .version)"
+              if [[ -n "$MANUAL_TAG" ]]; then
+                [[ "v$version" == "$MANUAL_TAG" ]]
+              fi
+              ;;
+            200)
+              latest="$(jq -er '."dist-tags".latest' "$registry")"
+              [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              previous="$(jq -er --arg version "$latest" '.versions[$version].gitHead' "$registry")"
+              [[ "$previous" =~ ^[0-9a-f]{40}$ ]]
+              [[ "$(jq -er --arg version "$latest" '.versions[$version].repository.url' "$registry")" == "$repository" ]]
+              git merge-base --is-ancestor "$previous" origin/main
+              if git show-ref --verify --quiet "refs/tags/v$latest"; then
+                [[ "$(git rev-parse "v$latest^{commit}")" == "$previous" ]]
+              fi
+
+              if [[ -n "$MANUAL_TAG" ]]; then
+                version="${MANUAL_TAG#v}"
+                if jq -e --arg version "$version" '.versions | has($version)' "$registry" >/dev/null; then
+                  jq -e --arg version "$version" --arg sha "$target" --arg url "$repository" \
+                    '.versions[$version] | .gitHead == $sha and .repository.url == $url' "$registry" >/dev/null
+                  published=true
+                else
+                  [[ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -1)" == "$version" ]]
+                fi
+              else
+                releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false) | .tag_name')"
+                if ! grep -Fxq "v$latest" <<< "$releases"; then
+                  # Recover npm publication without publishing the same version again.
+                  version="$latest"
+                  target="$previous"
+                  published=true
+                else
+                  [[ "$(git rev-parse "v$latest^{commit}")" == "$previous" ]]
+                  if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+                    published_at="$(jq -er --arg version "$latest" '.time[$version]' "$registry")"
+                    [[ "$(TZ=Europe/Moscow date -d "$published_at" +%F)" != "$(TZ=Europe/Moscow date +%F)" ]] || exit 0
+                  fi
+                  if git diff --quiet "$previous" "$target" -- src package.json pnpm-lock.yaml pnpm-workspace.yaml patches tsconfig.json README.md LICENSE; then
+                    echo 'No package changes since the last release.'
+                    exit 0
+                  fi
+                  IFS=. read -r major minor patch <<< "$latest"
+                  version="$major.$((minor + 1)).0"
+                  [[ "$(jq --arg version "$version" '.versions | has($version)' "$registry")" == false ]]
+                  ! git show-ref --verify --quiet "refs/tags/v$version" || { echo 'Release tag already exists; reconcile it first.'; exit 1; }
+                fi
+              fi
+              ;;
+            *) echo "npm registry returned HTTP $status"; exit 1 ;;
+          esac
+
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          conclusion="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$target" -f per_page=1 \
+            --jq '.workflow_runs[0].conclusion // ""')"
+          if [[ "$conclusion" != success ]]; then
+            echo "CI has not succeeded for $target."
+            [[ "$GITHUB_EVENT_NAME" == schedule ]] && exit 0
+            exit 1
+          fi
+          printf 'version=%s\nref=%s\npublished=%s\n' "$version" "$target" "$published" >> "$GITHUB_OUTPUT"
+          echo "Selected v$version at $target (already published: $published)."
+      - name: Validate dry-run candidate
+        if:
+          github.event_name == 'workflow_dispatch' && !inputs.publish && steps.plan.outputs.version != '' &&
+          steps.plan.outputs.published == 'false'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          TARGET_SHA: ${{ steps.plan.outputs.ref }}
+        run: |
+          git checkout --detach "$TARGET_SHA"
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+          pnpm test
+          npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+          npm pack --dry-run
+
+  publish:
+    needs: plan
+    if:
+      needs.plan.outputs.version != '' && needs.plan.outputs.published == 'false' && (github.event_name !=
+      'workflow_dispatch' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global npm@11.21.3 pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec eslint . --max-warnings 0
+      - run: npx prettier --check . --ignore-path .gitignore
+      - run: pnpm test
+      - run: python3 tests/interactive.py
+      - run: npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+      - run: npm pack --dry-run
+      - name: Publish with npm OIDC
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(TZ=Europe/Moscow date +%u)" -gt 5 ]]; then
+            echo 'Release window closed before publication.'
+            exit 1
+          fi
+          status="$(curl --silent --show-error --retry 2 --max-time 30 --header 'Cache-Control: no-cache' \
+            --output "$RUNNER_TEMP/version.json" --write-out '%{http_code}' "${NPM_CONFIG_REGISTRY}$PACKAGE/$VERSION")"
+          case "$status" in
+            200)
+              jq -e --arg sha "$(git rev-parse HEAD)" --arg url "git+https://github.com/$GITHUB_REPOSITORY.git" \
+                '.gitHead == $sha and .repository.url == $url' "$RUNNER_TEMP/version.json"
+              echo 'Version already published from this commit.'
+              ;;
+            404) npm publish --access public --tag latest --provenance ;;
+            *) echo "npm registry returned HTTP $status"; exit 1 ;;
+          esac
+
+  release:
+    needs: [plan, publish]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.version != '' &&
+      (needs.plan.outputs.published == 'true' || needs.publish.result == 'success') && (github.event_name !=
+      'workflow_dispatch' || inputs.publish) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET_SHA: ${{ needs.plan.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+      - name: Verify npm and create the GitHub release
+        run: |
+          set -euo pipefail
+          metadata="$(curl --fail --silent --show-error --retry 30 --retry-all-errors \
+            --retry-delay 20 --retry-max-time 600 --max-time 15 --header 'Cache-Control: no-cache' \
+            "${NPM_CONFIG_REGISTRY}$PACKAGE/$VERSION")"
+          jq -e --arg version "$VERSION" --arg sha "$TARGET_SHA" --arg url "git+https://github.com/$GITHUB_REPOSITORY.git" \
+            '.version == $version and .gitHead == $sha and .repository.url == $url' <<< "$metadata"
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            [[ "$(git rev-parse "v$VERSION^{commit}")" == "$TARGET_SHA" ]]
+          else
+            git push origin "$TARGET_SHA:refs/tags/v$VERSION"
+          fi
+          if ! gh release view "v$VERSION" >/dev/null; then
+            gh release create "v$VERSION" --verify-tag --generate-notes
+          fi

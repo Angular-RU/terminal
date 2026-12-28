@@ -4,7 +4,7 @@ Render Angular components in a Node.js terminal. No browser, React or DOM emulat
 
 ## Try the counter
 
-Use Node.js 24.15+ and pnpm 11.25.0. The package is unpublished.
+Use Node.js 24.15+ and pnpm 11.25.0.
 
 ```sh
 pnpm install --frozen-lockfile
