@@ -1,0 +1,13 @@
+diff --git a/plugins/prettier-plugin-sort.js b/plugins/prettier-plugin-sort.js
+index 35e63dc2c4acbb73ef5b1b2f89ba9dc4813c0588..3d0a49fffaf4d5882ee9d8ae28a937c85a4e3975 100644
+--- a/plugins/prettier-plugin-sort.js
++++ b/plugins/prettier-plugin-sort.js
+@@ -249,7 +249,7 @@ if (originalEstreeJsonPrinter) {
+                 if (
+-                    !/(?:^|\/)package\.json$/.test(options.filepath ?? '') &&
++                    !/(?:^|[/\\])package\.json$/.test(options.filepath ?? '') &&
+                     node.type === 'ArrayExpression' &&
+                     node.elements.length >= 1 &&
+                     node.elements.length <= 2 &&
+                     node.elements.every(isPrimitiveLiteral)
+                 ) {
