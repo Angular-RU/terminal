@@ -6,7 +6,11 @@ export default [
     {
         files: ['*.config.ts'],
         languageOptions: {
-            parserOptions: {projectService: {allowDefaultProject: ['*.config.ts']}},
+            parserOptions: {
+                projectService: false,
+                project: './tsconfig.lint.json',
+                tsconfigRootDir: import.meta.dirname,
+            },
         },
     },
     {
