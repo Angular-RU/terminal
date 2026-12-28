@@ -1,0 +1,49 @@
+{
+    "name": "@angular-ru/terminal",
+    "version": "0.1.0",
+    "description": "Render Angular components in Node.js terminals",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/Angular-RU/terminal"
+    },
+    "author": "splincode",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/src/index.d.ts",
+            "default": "./dist/src/index.js"
+        }
+    },
+    "files": [
+        "dist/src"
+    ],
+    "scripts": {
+        "build": "ngc -p tsconfig.json",
+        "demo": "pnpm build && node dist/examples/demo.js",
+        "test": "pnpm build && node --test dist/tests/terminal.test.js"
+    },
+    "dependencies": {
+        "string-width": "^8.1.0"
+    },
+    "devDependencies": {
+        "@angular/compiler": "22.2.6",
+        "@angular/compiler-cli": "22.2.6",
+        "@angular/core": "22.2.6",
+        "@taiga-ui/eslint-plugin-experience-next": "0.577.0",
+        "@taiga-ui/prettier-config": "0.577.0",
+        "@types/node": "^24.0.0",
+        "eslint": "^9.39.5",
+        "jiti": "^2.7.0",
+        "prettier": "^3.10.0",
+        "prettier-plugin-taiga-mdast": "0.3.0",
+        "rxjs": "^7.8.2",
+        "typescript": "6.0.3"
+    },
+    "peerDependencies": {
+        "@angular/core": "22.2.6"
+    },
+    "packageManager": "pnpm@11.25.0",
+    "engines": {
+        "node": ">=24.15"
+    }
+}
