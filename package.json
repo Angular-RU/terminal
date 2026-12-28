@@ -1,0 +1,39 @@
+{
+  "name": "@angular-ru/terminal",
+  "type": "module",
+  "version": "0.1.0",
+  "repository": "github:Angular-RU/terminal",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.15"
+  },
+  "files": [
+    "dist/src"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "scripts": {
+    "build": "ngc -p tsconfig.json",
+    "test": "pnpm build && node --test tests/terminal.test.mjs",
+    "demo": "pnpm build && node dist/examples/demo.js"
+  },
+  "peerDependencies": {
+    "@angular/core": "22.2.6"
+  },
+  "dependencies": {
+    "string-width": "^8.1.0"
+  },
+  "devDependencies": {
+    "@angular/core": "22.2.6",
+    "@angular/compiler": "22.2.6",
+    "@angular/compiler-cli": "22.2.6",
+    "typescript": "6.0.3",
+    "@types/node": "^24.0.0",
+    "prettier": "^3.10.0",
+    "rxjs": "^7.8.2"
+  }
+}

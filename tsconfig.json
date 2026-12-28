@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "rootDir": ".",
+    "outDir": "dist",
+    "experimentalDecorators": true,
+    "strict": true,
+    "types": ["node"],
+    "skipLibCheck": true,
+    "declaration": true
+  },
+  "angularCompilerOptions": {
+    "strictTemplates": true,
+    "compilationMode": "full"
+  },
+  "include": ["src/**/*.ts", "examples/**/*.ts"]
+}
