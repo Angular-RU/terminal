@@ -1,18 +1,22 @@
 {
-  "compilerOptions": {
-    "target": "ES2024",
-    "module": "NodeNext",
-    "rootDir": ".",
-    "outDir": "dist",
-    "experimentalDecorators": true,
-    "strict": true,
-    "types": ["node"],
-    "skipLibCheck": true,
-    "declaration": true
-  },
-  "angularCompilerOptions": {
-    "strictTemplates": true,
-    "compilationMode": "full"
-  },
-  "include": ["src/**/*.ts", "examples/**/*.ts"]
+    "compilerOptions": {
+        "rootDir": ".",
+        "strict": true,
+        "declaration": true,
+        "experimentalDecorators": true,
+        "module": "NodeNext",
+        "outDir": "dist",
+        "skipLibCheck": true,
+        "target": "ES2024",
+        "types": ["node"]
+    },
+    "angularCompilerOptions": {
+        "compilationMode": "full",
+        "strictTemplates": true
+    },
+    "include": [
+        "src/**/*.ts",
+        "examples/**/*.ts",
+        "tests/**/*.ts"
+    ]
 }

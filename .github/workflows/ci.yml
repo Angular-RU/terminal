@@ -18,6 +18,8 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec eslint . --max-warnings 0
+      - run: npx prettier --check . --ignore-path .gitignore
       - run: pnpm test
       - run: pnpm pack
       - if: runner.os == 'Linux'
