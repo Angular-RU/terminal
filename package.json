@@ -4,7 +4,7 @@
     "description": "Render Angular components in Node.js terminals",
     "repository": {
         "type": "git",
-        "url": "https://github.com/Angular-RU/terminal"
+        "url": "git+https://github.com/Angular-RU/terminal.git"
     },
     "author": "splincode",
     "type": "module",
